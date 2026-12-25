@@ -27,3 +27,13 @@ If a unique such as Chernobog's Pillar has zero listings, confirm the league in 
 SQLite stores query hashes, timestamps and aggregate prices in the EE2 Craft user data directory (craft-history.sqlite). It keeps at most 5,000 samples and drops samples older than 30 days on the next write. Close the app and remove this file to reset history. No history is uploaded.
 
 Run `node build/history.test.cjs` in main to test the database and local API.
+
+## Transmute odds (craft.3)
+
+Press Ctrl + Q over a clean white item before Search. Pick Perfect (default), Greater or Normal. Select whole tiers to see the chance of hitting any selected tier. Filtering hides rows without removing selections. Hover for minimum level and weight. Bases defaults to six independent attempts on the same base and item level. Search still compares the actual item and closes the odds panel.
+
+The offline model assumes one weighted draw across ordinary prefixes and suffixes, excluding tiers above item level. For a minimum mod level of 70 or 44 it keeps qualifying tiers in each family, falling back to the highest accessible tier if none qualify. T1 means the highest tier in the full family. Each probability is weight divided by total eligible weight. Batch probability is 1 − (1 − p)^n. This does not estimate rolls within a tier, sale prices or profit.
+
+Snapshot assembled 2026-12-25 from [PoE2DB](https://poe2db.tw/us/Helmets_int) normal mod tables by class, with weights from [PoE Crafting Solver](https://poecraftingsolver.com/mods/two-hand-swords/) for incomplete tables and jewellery, and estimates for glove crit and body ES recharge from [POE2 HTC](https://github.com/Dboire9/POE2_HTC). The data file stores family side (1 prefix, 2 suffix) and ascending [level, weight, English description] tuples. Pools index these families. Inferred weights, especially on swords, can change the whole denominator. Estimates are unofficial and may become stale after a patch.
+
+Only standard class pools are modeled. Special base restrictions, omens, catalysts and other weight changes are outside this model. Unknown pools, sceptres, detected socketed augments and restricted spell bases are skipped. Mod descriptions are in English.

@@ -11,6 +11,10 @@
       <span v-else>Standard filters · No eligible crafting base</span>
     </div>
     <filter-name :filters="itemFilters" :item="item" />
+    <TransmuteOdds
+      v-if="craftCheck && craftSupported && isWhite && !doSearch"
+      :item="item"
+    />
     <!-- <price-prediction v-if="showPredictedPrice" class="mb-4" :item="item" /> -->
     <!-- <price-trend v-else :item="item" :filters="itemFilters" /> -->
     <price-trend :item="item" :filters="itemFilters" />
@@ -78,6 +82,7 @@
 </template>
 
 <script lang="ts">
+import TransmuteOdds from "./TransmuteOdds.vue";
 import {
   defineComponent,
   PropType,
@@ -118,6 +123,7 @@ export default defineComponent({
   name: "CheckedItem",
   emits: ["item-editor-selection"],
   components: {
+    TransmuteOdds,
     PricePrediction,
     TradeListing,
     TradeBulk,
@@ -356,6 +362,7 @@ export default defineComponent({
       tradeService,
       filtersComponent,
       showTip,
+      isWhite: computed(() => props.item.rarity === ItemRarity.Normal),
       craftSupported: computed(() => supportsCraftCheck(props.item)),
       noUniqueSelection,
       handleSearchMouseenter,
