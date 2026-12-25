@@ -293,7 +293,7 @@ interface TradeRequest {
       type_filters?: {
         filters: {
           rarity?: {
-            option?: "nonunique" | "uniquefoil";
+            option?: "nonunique" | "uniquefoil" | "normal" | "magic";
           };
           category?: {
             option?: string;
@@ -549,6 +549,8 @@ export interface DisplayItem {
 }
 
 export interface PricingResult {
+  cleanLines?: number;
+  originalCurrency?: string;
   id: string;
   itemLevel?: string;
   stackSize?: number;
@@ -1399,6 +1401,7 @@ export async function requestResults(
       console.error(e);
     }
 
+    const originalCurrency = result.listing.price?.currency;
     let priceCurrencyRank: PricingResult["priceCurrencyRank"];
     if (
       result.listing.price?.currency &&
@@ -1431,6 +1434,8 @@ export async function requestResults(
 
     return {
       id: result.id,
+      originalCurrency,
+      cleanLines: cleanLines(result.item),
       itemLevel:
         result.item.properties?.find((prop) => prop.type === 78)
           ?.values[0][0] ?? String(result.item.ilvl),
@@ -2159,3 +2164,31 @@ function buildMageBloodNotFilter(
 export const __testExports = {
   parseFetchResult,
 };
+
+// Only a single ordinary stat line is comparable to a simple transmute.
+export function cleanLines(item: FetchResult["item"]) {
+  if (
+    item.fractured ||
+    item.corrupted ||
+    item.sanctified ||
+    item.duplicated ||
+    item.fracturedMods?.length ||
+    item.desecratedMods?.length ||
+    item.mutatedMods?.length ||
+    item.craftedMods?.length ||
+    item.veiledMods?.length ||
+    item.runeMods?.length ||
+    item.enchantMods?.length ||
+    item.socketedItems?.length
+  )
+    return;
+  const lines = item.explicitMods ?? [];
+  if (
+    lines.some(
+      (line) => typeof line !== "string" && (line.mods?.length ?? 0) > 1,
+    )
+  )
+    return;
+  if ((item.extended?.mods?.explicit?.length ?? 0) > 1) return;
+  return lines.length;
+}

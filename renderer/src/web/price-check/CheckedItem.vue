@@ -12,6 +12,14 @@
     </div>
     <filter-name :filters="itemFilters" :item="item" />
     <TransmuteOdds
+      :filters="itemFilters"
+      :key="
+        JSON.stringify([
+          item.info.refName,
+          item.itemLevel,
+          itemFilters.trade.league,
+        ])
+      "
       v-if="craftCheck && craftSupported && isWhite && !doSearch"
       :item="item"
     />
