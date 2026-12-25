@@ -550,6 +550,8 @@ export interface DisplayItem {
 
 export interface PricingResult {
   cleanLines?: number;
+  explicitHash?: string;
+  explicitText?: string;
   originalCurrency?: string;
   id: string;
   itemLevel?: string;
@@ -1436,6 +1438,7 @@ export async function requestResults(
       id: result.id,
       originalCurrency,
       cleanLines: cleanLines(result.item),
+      ...singleStat(result.item),
       itemLevel:
         result.item.properties?.find((prop) => prop.type === 78)
           ?.values[0][0] ?? String(result.item.ilvl),
@@ -2191,4 +2194,19 @@ export function cleanLines(item: FetchResult["item"]) {
     return;
   if ((item.extended?.mods?.explicit?.length ?? 0) > 1) return;
   return lines.length;
+}
+
+function singleStat(item: FetchResult["item"]) {
+  const line = item.explicitMods?.[0];
+  if (!line || item.explicitMods?.length !== 1) return {};
+  const hashes = item.extended?.hashes?.explicit;
+  return {
+    explicitText: typeof line === "string" ? line : line.description,
+    explicitHash:
+      typeof line === "string"
+        ? hashes?.length === 1
+          ? hashes[0][0]
+          : undefined
+        : line.hash,
+  };
 }

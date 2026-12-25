@@ -13,7 +13,7 @@ files:
   - from: "../renderer/dist"
     to: "."
 extraMetadata:
-  version: "1.0.104-craft.4"
+  version: "1.0.104-craft.5"
   productName: "EE2 Craft"
   name: "ee2-craft"
   main: "main.js"

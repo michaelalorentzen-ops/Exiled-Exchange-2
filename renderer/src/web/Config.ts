@@ -128,6 +128,7 @@ export enum TipsFrequency {
 
 export interface Config {
   craftPlans?: import("./price-check/profit").Plan[];
+  autoCraftPrices?: boolean;
   configVersion: number;
   leagueId?: string;
   overlayKey: string;

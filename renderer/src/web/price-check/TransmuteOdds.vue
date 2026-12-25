@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { ref, computed, watch, onUnmounted } from "vue";
+import {
+  suggest,
+  suggestionSearch,
+  groupAsks,
+  checkedItems,
+  recent,
+  remember,
+} from "./suggestions";
+import { ref, computed, watch, onUnmounted, onMounted } from "vue";
 import type { ParsedItem } from "@/parser";
 import { AppConfig, saveConfig } from "@/web/Config";
 import { usePoeninja } from "@/web/background/Prices";
@@ -51,8 +59,10 @@ const picked = computed(() =>
   model.value.rows.filter((r) => selected.value.includes(r.id)),
 );
 const visible = computed(() =>
-  model.value.rows.filter((r) =>
-    r.label.toLowerCase().includes(term.value.trim().toLowerCase()),
+  model.value.rows.filter(
+    (r) =>
+      (term.value.trim() || !suggestedIds.value.includes(r.id)) &&
+      r.label.toLowerCase().includes(term.value.trim().toLowerCase()),
   ),
 );
 const chance = computed(() => picked.value.reduce((p, r) => p + r.p, 0));
@@ -114,6 +124,118 @@ function useOrb() {
 watch(orbCost, () => {
   if (prices.value.orb === undefined) useOrb();
 });
+const autoPrices = ref(config.autoCraftPrices !== false);
+const autoNote = ref("");
+const suggestions = computed(() =>
+  suggest(poolFor(props.item) ?? "", model.value.rows, prices.value),
+);
+const suggestedIds = computed(() => suggestions.value.map((r) => r.id));
+function useSuggested() {
+  selected.value = suggestedIds.value.slice();
+  term.value = "";
+}
+function setAuto() {
+  AppConfig().autoCraftPrices = autoPrices.value;
+  saveConfig();
+  if (!autoPrices.value && pending.value === "auto") {
+    version++;
+    pending.value = "";
+    autoNote.value = "";
+  }
+}
+async function preview() {
+  const item = props.item;
+  if (checkedItems.has(item)) return;
+  checkedItems.add(item);
+  if (
+    !autoPrices.value ||
+    !identity.league ||
+    !suggestions.value.length ||
+    pending.value
+  )
+    return;
+  const token = ++version;
+  pending.value = "auto";
+  autoNote.value = "Checking suggested hits…";
+  try {
+    const exact = props.filters.searchExact;
+    const query = suggestionSearch(
+      exact.baseTypeTrade ?? exact.baseType,
+      identity.level,
+      item,
+      suggestions.value,
+    );
+    if (!query) {
+      autoNote.value = "Manual prices only";
+      return;
+    }
+    const { body, targets } = query;
+    const key = JSON.stringify([
+      identity,
+      customDiv.value,
+      Array.from(targets.keys())
+        .sort()
+        .map((k) => targets.get(k)!.stat),
+    ]);
+    const cached = recent(key);
+    const quotes: Record<string, { median: number; sellers: number }> =
+      cached?.prices ?? {};
+    if (!cached) {
+      const search = await requestTradeResultList(body, identity.league);
+      if (token !== version) return;
+      const listings = search.result.length
+        ? await requestResults(search.id, search.result.slice(0, 10), {
+            accountName: config.accountName,
+          })
+        : [];
+      if (token !== version) return;
+      for (const [id, group] of groupAsks(targets, listings, item)) {
+        const { sample } = quoteSummary(group, true, (tag) =>
+          inEx(
+            tag === "divine" ? "Divine Orb" : getCurrencyDetailsId(tag).name,
+          ),
+        );
+        if (sample)
+          quotes[id] = { median: sample.median, sellers: sample.sellers };
+      }
+      remember(key, quotes);
+    }
+    let priced = 0;
+    for (const { row } of targets.values()) {
+      if (notes.value[row.id]?.startsWith("Auto · ")) {
+        notes.value[row.id] = "";
+        prices.value[row.id] = undefined;
+      }
+    }
+    for (const [id, q] of Object.entries(quotes)) {
+      if (prices.value[id] !== undefined) continue;
+      const thin = q.sellers < 3;
+      notes.value[id] =
+        "Auto · " +
+        q.sellers +
+        " sellers · " +
+        (thin ? fmt(q.median) + " ex · thin sample" : "median ask");
+      if (!thin) {
+        prices.value[id] = field(q.median);
+        priced++;
+      }
+    }
+    autoNote.value =
+      (cached ? "Cached · " : "") +
+      priced +
+      "/" +
+      targets.size +
+      " new prices · first 10 combined asks";
+  } catch (e) {
+    if (token === version)
+      autoNote.value =
+        "Trade unavailable · " +
+        (e instanceof Error ? e.message : "retry under Profit");
+  } finally {
+    if (token === version) pending.value = "";
+  }
+}
+
 const drafts = new Map<
   Orb,
   {
@@ -127,7 +249,9 @@ watch(
   orb,
   (o, prev) => {
     version++;
-    if (pending.value) notes.value[pending.value] = "Check interrupted";
+    autoNote.value = "";
+    if (pending.value && pending.value !== "auto")
+      notes.value[pending.value] = "Check interrupted";
     pending.value = "";
     term.value = "";
     message.value = "";
@@ -150,9 +274,28 @@ watch(
         ? "Saved inputs · " + new Date(plan.at).toLocaleTimeString()
         : "Saved targets · prices over 1h old cleared";
     if (prices.value.orb === undefined) useOrb();
+    if (!draft && !plan) useSuggested();
   },
   { immediate: true },
 );
+onMounted(() => {
+  return preview();
+});
+watch(
+  () => props.item,
+  () => {
+    tab.value = "Odds";
+    term.value = "";
+    if (!pending.value) return preview();
+  },
+);
+const topValue = computed(() => {
+  const priced = suggestions.value.filter((r) => amount(prices.value[r.id]));
+  return {
+    count: priced.length,
+    gross: priced.reduce((sum, r) => sum + r.p * Number(prices.value[r.id]), 0),
+  };
+});
 const result = computed(() =>
   project(picked.value, prices.value, count.value, discount.value),
 );
@@ -310,6 +453,57 @@ async function lookup(row?: Roll) {
         <span class="ml-auto truncate">{{ identity.league }}</span>
       </div>
       <template v-if="tab === 'Odds'">
+        <div class="flex items-center gap-2">
+          <strong class="text-yellow-400">Suggested hits</strong
+          ><button class="underline" @click="useSuggested">Select top 3</button>
+          <label class="ml-auto"
+            ><input type="checkbox" v-model="autoPrices" @change="setAuto" />
+            Auto Trade</label
+          >
+        </div>
+        <div class="text-xs text-gray-400">
+          Price × chance first · Unpriced suggestions use base rules
+        </div>
+        <div v-if="!term.trim()">
+          <label
+            v-for="r in suggestions"
+            :key="r.id"
+            class="flex cursor-pointer items-center gap-2 border-b border-gray-700 py-1 hover:bg-gray-700"
+          >
+            <input type="checkbox" v-model="selected" :value="r.id" />
+            <span class="grow"
+              ><strong>T{{ r.tier }} {{ r.label }}</strong>
+              <span
+                class="block text-xs"
+                :class="
+                  amount(prices[r.id]) ? 'text-green-400' : 'text-gray-400'
+                "
+              >
+                <template v-if="amount(prices[r.id])"
+                  >{{ fmt(Number(prices[r.id])) }} ex · Gross EV
+                  {{ fmt(r.p * Number(prices[r.id])) }} ex ·
+                  {{ notes[r.id] || "Input" }}</template
+                >
+                <template v-else>{{
+                  notes[r.id] || "Base rule · price unknown"
+                }}</template>
+              </span></span
+            >
+            <strong class="text-yellow-400">{{ pct(r.p) }}</strong>
+          </label>
+          <div v-if="topValue.count" class="text-xs text-yellow-400">
+            Gross EV {{ fmt(topValue.gross) }} ex / try before costs ·
+            {{ topValue.count }}/{{ suggestions.length }} priced
+          </div>
+          <div class="text-xs text-gray-400">
+            {{
+              autoNote ||
+              (autoPrices
+                ? "Check individual prices under Profit"
+                : "Automatic lookup off")
+            }}
+          </div>
+        </div>
         <div class="text-gray-400">
           Model estimate{{
             model.estimated ? " · Includes inferred weights" : ""
@@ -319,11 +513,11 @@ async function lookup(row?: Roll) {
         <input
           class="my-1 w-full"
           v-model="term"
-          placeholder="Filter mods (e.g. Energy Shield)"
+          placeholder="Search all mods"
         />
         <div
           class="overflow-y-auto"
-          style="max-height: min(22vh, 14rem)"
+          :style="{ maxHeight: term.trim() ? '20vh' : '10vh' }"
           @wheel.stop
         >
           <label
