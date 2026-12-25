@@ -13,6 +13,8 @@ files:
   - from: "../renderer/dist"
     to: "."
 extraMetadata:
+  productName: "EE2 Craft"
+  name: "ee2-craft"
   main: "main.js"
 nsis:
   oneClick: false
