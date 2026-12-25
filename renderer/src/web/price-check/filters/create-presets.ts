@@ -7,8 +7,9 @@ import {
   initUiModFilters,
 } from "./create-stat-filters";
 import { sumStatsByModType } from "@/parser/modifiers";
-import { ItemCategory, ItemRarity, ParsedItem } from "@/parser";
-import type { FilterPreset } from "./interfaces";
+import { ItemCategory, ItemRarity, ParsedItem, itemIsModifiable } from "@/parser";
+import { FilterTag, type FilterPreset } from "./interfaces";
+import { ARMOUR, WEAPON, ACCESSORY } from "@/parser/meta";
 import { createUniquePresets, PRESET_UNIQUES } from "./create-unique-filters";
 import { hasCraftingValue, likelyFinishedItem } from "./common";
 
@@ -17,12 +18,43 @@ const ROMAN_NUMERALS = ["I", "II", "III", "IV", "V"];
 type CreatePresetsOptions = Omit<CreateFiltersOptions, "exact"> & {
   searchStatRange: number;
   defaultAllSelected: boolean;
+  craftCheck?: boolean;
 };
+
+export function supportsCraftCheck(item: ParsedItem): boolean {
+  return Boolean(
+    item.category &&
+    item.itemLevel &&
+    !item.isUnidentified &&
+    !item.isUnmodifiable &&
+    itemIsModifiable(item) &&
+    (item.rarity === ItemRarity.Normal || item.rarity === ItemRarity.Magic) &&
+    (WEAPON.has(item.category) ||
+      ARMOUR.has(item.category) ||
+      ACCESSORY.has(item.category) ||
+      item.category === ItemCategory.Quiver),
+  );
+}
 
 export function createPresets(
   item: ParsedItem,
   opts: CreatePresetsOptions,
 ): { presets: FilterPreset[]; active: string } {
+  if (opts.craftCheck && supportsCraftCheck(item)) {
+    const filters = createFilters(item, { ...opts, exact: true });
+    const stats = createExactStatFilters(item, item.statsByType, {
+      ...opts,
+      searchStatRange: 0,
+    });
+    filters.itemLevel = { value: item.itemLevel!, disabled: false };
+    for (const stat of stats) {
+      stat.disabled =
+        stat.tag !== FilterTag.Explicit && stat.tag !== FilterTag.Fractured;
+    }
+    const id = "filters.preset_base_item";
+    return { active: id, presets: [{ id, filters, stats }] };
+  }
+
   // logbooks aren't real anymore
   if (item.info.refName === "logbook here") {
     return {

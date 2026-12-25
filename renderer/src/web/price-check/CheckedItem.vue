@@ -1,5 +1,15 @@
 <template>
   <div v-if="noUniqueSelection" class="layout-column min-h-0 p-4">
+    <div
+      v-if="craftCheck"
+      class="flex items-center justify-between bg-gray-900 px-3 py-2 text-sm"
+    >
+      <strong class="text-yellow-400">EE2 Craft</strong>
+      <span v-if="craftSupported"
+        >{{ item.rarity }} · iLvl {{ item.itemLevel }} · Asking prices</span
+      >
+      <span v-else>Standard filters · No eligible crafting base</span>
+    </div>
     <filter-name :filters="itemFilters" :item="item" />
     <!-- <price-prediction v-if="showPredictedPrice" class="mb-4" :item="item" /> -->
     <!-- <price-trend v-else :item="item" :filters="itemFilters" /> -->
@@ -85,7 +95,7 @@ import TradeLinks from "./trade/TradeLinks.vue";
 import { apiToSatisfySearch, getTradeEndpoint } from "./trade/common";
 import PriceTrend from "./trends/PriceTrend.vue";
 import FiltersBlock from "./filters/FiltersBlock.vue";
-import { createPresets } from "./filters/create-presets";
+import { createPresets, supportsCraftCheck } from "./filters/create-presets";
 import PricePrediction from "./price-prediction/PricePrediction.vue";
 import StackValue from "./stack-value/StackValue.vue";
 import FilterName from "./filters/FilterName.vue";
@@ -124,6 +134,7 @@ export default defineComponent({
       type: Object as PropType<ParsedItem>,
       required: true,
     },
+    craftCheck: Boolean,
     advancedCheck: {
       type: Boolean,
       required: true,
@@ -162,6 +173,7 @@ export default defineComponent({
           presets.value != null ? itemFilters.value.trade.currency : null;
 
         presets.value = createPresets(item, {
+          craftCheck: props.craftCheck,
           league: leagues.selectedId.value!,
           collapseListings: widget.value.collapseListings,
           activateStockFilter: widget.value.activateStockFilter,
@@ -181,6 +193,7 @@ export default defineComponent({
         });
 
         if (
+          props.craftCheck ||
           (!props.advancedCheck && !widget.value.smartInitialSearch) ||
           (props.advancedCheck && !widget.value.lockedInitialSearch)
         ) {
@@ -256,7 +269,7 @@ export default defineComponent({
         const cTrade = curr[1];
         const pTrade = prev[1];
 
-        if (cItem === pItem && cTrade !== pTrade) {
+        if (!props.craftCheck && cItem === pItem && cTrade !== pTrade) {
           nextTick(() => {
             doSearch.value = true;
           });
@@ -274,6 +287,7 @@ export default defineComponent({
     });
 
     function handleSearchMouseenter(e: MouseEvent) {
+      if (props.craftCheck) return;
       if (
         (filtersComponent.value.$el as HTMLElement).contains(
           e.relatedTarget as HTMLElement,
@@ -342,6 +356,7 @@ export default defineComponent({
       tradeService,
       filtersComponent,
       showTip,
+      craftSupported: computed(() => supportsCraftCheck(props.item)),
       noUniqueSelection,
       handleSearchMouseenter,
       showSupportLinks,

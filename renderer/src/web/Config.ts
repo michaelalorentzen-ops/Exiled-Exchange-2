@@ -714,6 +714,12 @@ function upgradeConfig(_config: Config): Config {
 
   /* eslint-enable */
 
+  const craftWidget = config.widgets.find((w) => w.wmType === "price-check") as
+    widget.PriceCheckWidget | undefined;
+  if (craftWidget && craftWidget.hotkeyCraft === undefined) {
+    craftWidget.hotkeyCraft = "Ctrl + Q";
+  }
+
   return config as unknown as Config;
 }
 
@@ -858,6 +864,15 @@ function getConfigForHost(): HostConfig {
     }
   }
 
+  if (
+    priceCheck.hotkeyCraft &&
+    !actions.some((a) => a.shortcut === priceCheck.hotkeyCraft)
+  ) {
+    actions.push({
+      shortcut: priceCheck.hotkeyCraft,
+      action: { type: "copy-item", target: "craft-check", focusOverlay: true },
+    });
+  }
   return {
     shortcuts: actions,
     restoreClipboard: config.restoreClipboard,

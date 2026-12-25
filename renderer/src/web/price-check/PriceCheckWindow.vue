@@ -88,6 +88,8 @@
           <checked-item
             v-if="isLeagueSelected"
             :item="item.value"
+            :key="craftCheck ? 'craft' : 'standard'"
+            :craft-check="craftCheck"
             :advanced-check="advancedCheck"
           />
         </template>
@@ -193,6 +195,7 @@ export default defineComponent({
         hotkey: "D",
         hotkeyHold: "Ctrl",
         hotkeyLocked: "Ctrl + Alt + D",
+        hotkeyCraft: "Ctrl + Q",
         showSeller: false,
         searchStatRange: 10,
         showCursor: true,
@@ -256,11 +259,13 @@ export default defineComponent({
     });
 
     const item = ref<null | Result<ParsedItem, ParseError>>(null);
+    const craftCheck = shallowRef(false);
     const advancedCheck = shallowRef(false);
     const checkPosition = shallowRef({ x: 1, y: 1 });
 
     MainProcess.onEvent("MAIN->CLIENT::item-text", (e) => {
-      if (e.target !== "price-check") return;
+      if (e.target !== "price-check" && e.target !== "craft-check") return;
+      craftCheck.value = e.target === "craft-check";
       performance.mark("price-check-event");
 
       if (Host.isElectron && !e.focusOverlay) {
@@ -442,6 +447,7 @@ export default defineComponent({
       checkPosition,
       item,
       advancedCheck,
+      craftCheck,
       handleIdentification,
       overlayKey,
       isLeagueSelected,

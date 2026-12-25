@@ -1,6 +1,6 @@
-publish:
-  - "github"
-productName: "Exiled Exchange 2"
+appId: "local.ee2.craft"
+productName: "EE2 Craft"
+publish: null
 npmRebuild: false
 toolsets:
   appimage: 1.0.3
