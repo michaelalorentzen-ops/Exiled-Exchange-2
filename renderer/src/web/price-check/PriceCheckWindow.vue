@@ -88,7 +88,7 @@
           <checked-item
             v-if="isLeagueSelected"
             :item="item.value"
-            :key="craftCheck ? 'craft' : 'standard'"
+            :key="(craftCheck ? 'craft' : 'standard') + leagueId"
             :craft-check="craftCheck"
             :advanced-check="advancedCheck"
           />
@@ -191,7 +191,7 @@ export default defineComponent({
         smartInitialSearch: true,
         lockedInitialSearch: true,
         activateStockFilter: false,
-        builtinBrowser: false,
+        builtinBrowser: true,
         hotkey: "D",
         hotkeyHold: "Ctrl",
         hotkeyLocked: "Ctrl + Alt + D",
@@ -208,7 +208,7 @@ export default defineComponent({
         currencyVolume: "both",
         initialDelay: 48,
         defaultCurrency: null,
-        listingType: "securable",
+        listingType: "available",
         savedAugments: {},
         showItemCheck: true,
       };
@@ -450,6 +450,7 @@ export default defineComponent({
       craftCheck,
       handleIdentification,
       overlayKey,
+      leagueId,
       isLeagueSelected,
       openLeagueSelection,
     };

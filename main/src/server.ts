@@ -1,3 +1,4 @@
+import { addHistory } from "./History";
 import { WebSocketServer, type WebSocket } from "ws";
 import { type AddressInfo } from "net";
 import { createServer } from "http";
@@ -16,10 +17,12 @@ const websocketServer = new WebSocketServer({ noServer: true });
 let lastActiveClient: WebSocket;
 
 addFileUploadRoutes(server);
+addHistory(server, path.join(app.getPath("userData"), "craft-history.sqlite"));
 
 if (!process.env.VITE_DEV_SERVER_URL) {
   server.addListener("request", (req, res) => {
     if (
+      req.url === "/craft-history" ||
       req.url?.startsWith("/config") ||
       req.url?.startsWith("/uploads") ||
       req.url?.startsWith("/proxy")

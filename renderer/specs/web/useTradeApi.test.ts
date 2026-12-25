@@ -77,4 +77,29 @@ describe("useTradeApi", () => {
       expect(requestResults).toHaveBeenCalledTimes(expectedCalls);
     },
   );
+
+  it("never saves empty or failed searches as prices", async () => {
+    const observer = vi.fn();
+    const request = {} as ReturnType<typeof createTradeRequest>;
+    vi.mocked(createTradeRequest).mockReturnValue(request);
+    const run = () =>
+      composableResult.search(
+        { trade: { league: "test" } } as ItemFilters,
+        [],
+        {} as ParsedItem,
+        false,
+        observer,
+      );
+    vi.mocked(requestTradeResultList)
+      .mockResolvedValueOnce({
+        id: "empty",
+        result: [],
+        total: 0,
+        inexact: false,
+      })
+      .mockRejectedValueOnce(new Error("offline"));
+    await run();
+    await run();
+    expect(observer.mock.calls).toEqual([[request], [request]]);
+  });
 });

@@ -1292,6 +1292,24 @@ export function createTradeRequest(
 
 const cache = new Cache();
 
+async function tradeJson<T>(response: Response): Promise<TradeResponse<T>> {
+  if (response.status === 429)
+    throw new Error("Trade rate limit (429). Wait before retrying.");
+  if (response.status === 403 || response.status === 401)
+    throw new Error(
+      `Trade access denied (${response.status}). Open Browser to check your session.`,
+    );
+  try {
+    const data = await response.json();
+    if (response.ok === false && !data?.error) throw new Error();
+    return data;
+  } catch {
+    throw new Error(
+      `Trade returned an unexpected response (HTTP ${response.status}).`,
+    );
+  }
+}
+
 export async function requestTradeResultList(
   body: TradeRequest,
   leagueId: string,
@@ -1319,10 +1337,12 @@ export async function requestTradeResultList(
     );
     adjustRateLimits(RATE_LIMIT_RULES.SEARCH, response.headers);
 
-    const _data = (await response.json()) as TradeResponse<SearchResult>;
+    const _data = await tradeJson<SearchResult>(response);
     if (_data.error) {
       throw new Error(_data.error.message);
     } else {
+      if (!Array.isArray(_data.result) || typeof _data.total !== "number")
+        throw new Error("Trade did not return a valid listing count.");
       data = _data;
     }
 
@@ -1355,9 +1375,9 @@ export async function requestResults(
     );
     adjustRateLimits(RATE_LIMIT_RULES.FETCH, response.headers);
 
-    const _data = (await response.json()) as TradeResponse<{
-      result: Array<FetchResult | null>;
-    }>;
+    const _data = await tradeJson<{ result: Array<FetchResult | null> }>(
+      response,
+    );
     if (_data.error) {
       throw new Error(_data.error.message);
     } else {

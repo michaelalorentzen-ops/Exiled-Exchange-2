@@ -1,4 +1,69 @@
 <template>
+  <div class="mb-1 text-xs text-gray-400">
+    <div class="flex items-center justify-between gap-2">
+      <select
+        class="max-w-40 rounded bg-gray-800"
+        aria-label="League"
+        v-model="filters.trade.league"
+      >
+        <option
+          v-if="!leagueOptions.some((l) => l.id === filters.trade.league)"
+          :value="filters.trade.league"
+        >
+          {{ filters.trade.league }}
+        </option>
+        <option
+          v-for="league in leagueOptions"
+          :key="league.id"
+          :value="league.id"
+        >
+          {{ league.text }}
+        </option>
+      </select>
+      <span class="truncate">{{
+        broad ? "Incl. corrupted" : "Selected filters"
+      }}</span>
+      <button v-if="canBroaden" class="btn" @click="runSearch(!broad)">
+        {{ broad ? "Restore filters" : "All variants" }}
+      </button>
+    </div>
+    <details v-if="history.length" class="mt-1 rounded bg-gray-900 px-2 py-1">
+      <summary class="cursor-pointer text-yellow-400">
+        Price history · {{ history.length }} · {{ history[0].rows[0].median }}
+        {{ history[0].rows[0].currency }} median
+      </summary>
+      <div class="max-h-32 overflow-y-auto">
+        <p>
+          Asking prices for this search. Median of up to five cheapest distinct
+          sellers per currency. One sample per 5 min.
+        </p>
+        <div v-for="sample in history" :key="sample.at" class="mt-1">
+          {{ new Date(sample.at).toLocaleString() }}
+          <div
+            v-for="row in sample.rows"
+            :key="row.currency"
+            class="text-gray-200"
+          >
+            {{ row.currency }} · Low {{ row.low }} · Median {{ row.median }} ·
+            {{ row.sellers }} sellers
+          </div>
+        </div>
+      </div>
+    </details>
+    <p v-if="historyFailed">
+      Local history unavailable. Trade search still works independently.
+    </p>
+    <p v-if="!error && list && !list.total" class="my-1 text-orange-400">
+      No matches in {{ filters.trade.league }}.
+      {{
+        broad
+          ? "Check your league or open Trade."
+          : canBroaden
+            ? "All variants searches by name across Instant and Online."
+            : "Check league, item level and selected mods."
+      }}
+    </p>
+  </div>
   <div v-if="!error" class="layout-column min-h-0" style="height: auto">
     <div class="mb-2 flex pl-2">
       <div class="mr-2 flex items-baseline text-gray-500">
@@ -6,9 +71,12 @@
         <span v-if="!list" class="text-gray-600">...</span>
         <span v-else>{{ list.total }}{{ list.inexact ? "+" : "" }}</span>
       </div>
-      <online-filter v-if="list" :filters="filters" api="trade" />
+      <online-filter v-if="list && !broad" :filters="filters" api="trade" />
       <div class="flex-1"></div>
-      <trade-links v-if="list" :get-link="makeTradeLink" />
+      <button v-if="list && !list.total" class="btn" @click="openTradeLink">
+        Open Trade here
+      </button>
+      <trade-links v-else-if="list" :get-link="makeTradeLink" />
     </div>
 
     <div class="layout-column overflow-y-auto overflow-x-hidden">
@@ -115,7 +183,7 @@
       {{ errorFix }}
     </div>
     <template #actions>
-      <button class="btn" @click="execSearch">{{ t("Retry") }}</button>
+      <button class="btn" @click="runSearch(broad)">{{ t("Retry") }}</button>
       <button class="btn" @click="openTradeLink">{{ t("Browser") }}</button>
     </template>
   </ui-error-box>
@@ -137,10 +205,12 @@ import UiPopover from "@/web/ui/Popover.vue";
 import UiErrorBox from "@/web/ui/UiErrorBox.vue";
 import { createTradeRequest } from "./pathofexile-trade";
 import { getTradeEndpoint } from "./common";
+import { useLeagues } from "@/web/background/Leagues";
 import { AppConfig } from "@/web/Config";
 import { PriceCheckWidget } from "@/web/overlay/interfaces";
 import { ItemFilters, StatFilter } from "../filters/interfaces";
-import { ItemCategory, ParsedItem } from "@/parser";
+import { byUniqueName, localPrices, summarize, type Snapshot } from "./history";
+import { ItemCategory, ItemRarity, ParsedItem } from "@/parser";
 import { artificialSlowdown } from "./artificial-slowdown";
 import ItemQuickPrice from "@/web/ui/ItemQuickPrice.vue";
 import OnlineFilter from "./OnlineFilter.vue";
@@ -196,10 +266,45 @@ export default defineComponent({
 
     const { t } = useI18nNs("trade_result");
 
+    const history = ref<Snapshot[]>([]);
+    const historyFailed = ref(false);
+    const broad = ref(false);
+    let revision = 0;
+    function runSearch(allVariants: boolean) {
+      revision++;
+      broad.value = allVariants;
+      history.value = [];
+      historyFailed.value = false;
+      const league = props.filters.trade.league;
+      const realm = AppConfig().realm;
+      search(
+        props.filters,
+        props.stats,
+        props.item,
+        allVariants,
+        (request, listings) => {
+          const rows = listings && summarize(listings);
+          if (rows && !rows.length) return;
+          const version = ++revision;
+          const key = JSON.stringify([realm, league, request]);
+          localPrices(key, rows)
+            .then((data) => {
+              if (revision === version) history.value = data;
+            })
+            .catch(() => {
+              if (revision === version) historyFailed.value = true;
+            });
+        },
+      );
+    }
+
     function makeTradeLink() {
+      const exact = createTradeRequest(props.filters, props.stats, props.item);
+      const body =
+        broad.value && exact.query.name ? byUniqueName(exact) : exact;
       return searchResult.value
         ? `https://${getTradeEndpoint()}/trade2/search/poe2/${props.filters.trade.league}/${searchResult.value.id}`
-        : `https://${getTradeEndpoint()}/trade2/search/poe2/${props.filters.trade.league}?q=${JSON.stringify(createTradeRequest(props.filters, props.stats, props.item))}`;
+        : `https://${getTradeEndpoint()}/trade2/search/poe2/${props.filters.trade.league}?q=${encodeURIComponent(JSON.stringify(body))}`;
     }
 
     // Shift Key Detection
@@ -229,6 +334,7 @@ export default defineComponent({
 
     return {
       t,
+      leagueOptions: useLeagues().list,
       list: searchResult,
       groupedResults: computed(() => {
         if (!slowdown.isReady.value) {
@@ -242,9 +348,16 @@ export default defineComponent({
           ];
         }
       }),
-      execSearch: () => {
-        search(props.filters, props.stats, props.item);
-      },
+      history,
+      historyFailed,
+      broad,
+      runSearch,
+      canBroaden: computed(
+        () =>
+          props.item.rarity === ItemRarity.Unique &&
+          !!props.filters.searchExact.nameTrade,
+      ),
+      execSearch: () => runSearch(false),
       execFilterExaltDivine: () => {
         props.filters.trade.currency = "exalted_divine";
       },

@@ -10,6 +10,8 @@ import {
   requestResults,
 } from "@/web/price-check/trade/pathofexile-trade";
 
+import { byUniqueName } from "./history";
+
 const API_FETCH_LIMIT = 100;
 const MIN_NOT_GROUPED = 7;
 const MIN_GROUPED = 10;
@@ -52,16 +54,22 @@ export function useTradeApi() {
     filters: ItemFilters,
     stats: StatFilter[],
     item: ParsedItem,
+    broad = false,
+    observe?: (
+      request: ReturnType<typeof createTradeRequest>,
+      listings?: PricingResult[],
+    ) => void,
   ) {
+    const _searchId = ++searchId;
     try {
-      searchId += 1;
       error.value = null;
       searchResult.value = null;
       const _fetchResults: PricingResult[] = shallowReactive([]);
       fetchResults.value = _fetchResults;
 
-      const _searchId = searchId;
-      const request = createTradeRequest(filters, stats, item);
+      const exact = createTradeRequest(filters, stats, item);
+      const request = broad ? byUniqueName(exact) : exact;
+      observe?.(request);
       const _searchResult = await requestTradeResultList(
         request,
         filters.trade.league,
@@ -123,8 +131,23 @@ export function useTradeApi() {
         }
       }
       await fetchMore();
+      if (
+        _searchId === searchId &&
+        _searchResult.total > 0 &&
+        !_fetchResults.length
+      )
+        throw new Error(
+          "Trade found listings but none could be loaded. Check Trade or retry later.",
+        );
+      if (
+        _searchId === searchId &&
+        _searchResult.total > 0 &&
+        _fetchResults.length
+      ) {
+        observe?.(request, _fetchResults);
+      }
     } catch (err) {
-      error.value = (err as Error).message;
+      if (_searchId === searchId) error.value = (err as Error).message;
     }
   }
 
